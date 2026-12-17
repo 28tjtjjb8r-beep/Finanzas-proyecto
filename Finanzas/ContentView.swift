@@ -32,9 +32,14 @@ struct ContentView: View {
             seedIfNeeded(context)
             syncSubcategories(context)
             materializeSeries(context)
+            AutoBackup.runIfDue(context)
         }
         .onChange(of: phase) { _, newPhase in
-            if newPhase == .active { materializeSeries(context) }
+            if newPhase == .active {
+                materializeSeries(context)
+            } else if newPhase == .background {
+                AutoBackup.runIfDue(context)
+            }
         }
     }
 }
@@ -100,7 +105,7 @@ struct MoreView: View {
                     VStack(spacing: 12) {
                         link("Cuentas", "creditcard.fill", .blue) { AccountsView() }
                         link("Repetidos", "repeat", .orange) { RecurringView() }
-                        link("Ajustar saldo", "equal.circle.fill", .purple) { AdjustBalanceView() }
+                        link("Saldo por fecha", "calendar.badge.clock", .purple) { AdjustBalanceView() }
                         link("Categorías", "tag.fill", .green) { CategoriesView() }
                         link("Datos y ajustes", "gearshape.fill", .gray) { DataView() }
                     }

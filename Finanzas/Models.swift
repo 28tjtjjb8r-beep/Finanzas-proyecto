@@ -54,6 +54,9 @@ final class Account {
     /// Controla, de forma independiente, si suma al saldo total.
     var includeInTotal: Bool
     var createdAt: Date
+    /// Si existe: la cuenta tiene `anchorAmount` al inicio de este día y todo se calcula a partir de ahí.
+    var anchorDate: Date? = nil
+    var anchorAmount: Double = 0
 
     init(name: String,
          initialBalance: Double = 0,

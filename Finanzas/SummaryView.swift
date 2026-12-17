@@ -214,22 +214,43 @@ struct HomeView: View {
         .buttonStyle(.plain)
     }
 
+    private struct PendingKind: Identifiable {
+        let kind: TxKind
+        let title: String
+        let icon: String
+        var id: String { kind.rawValue }
+    }
+
+    private var pendingKinds: [PendingKind] {
+        let all = [
+            PendingKind(kind: .expense, title: "Gastos pendientes", icon: "arrow.down.to.line"),
+            PendingKind(kind: .income, title: "Ingresos pendientes", icon: "arrow.up.to.line"),
+            PendingKind(kind: .transfer, title: "Transferencias pendientes", icon: "arrow.left.arrow.right")
+        ]
+        return all.filter { !pending($0.kind).isEmpty }
+    }
+
+    @ViewBuilder
     private var pendingSection: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            Text("Pendientes y Alertas")
-                .font(.title3.weight(.medium))
-                .foregroundStyle(.secondary)
-                .padding(.horizontal, 4)
-            LazyVGrid(columns: [GridItem(.flexible(), spacing: 12), GridItem(.flexible(), spacing: 12)],
-                      spacing: 12) {
-                pendingTile(.expense, "Gastos pendientes", "arrow.down.to.line")
-                pendingTile(.income, "Ingresos pendientes", "arrow.up.to.line")
-                if !pending(.transfer).isEmpty {
-                    pendingTile(.transfer, "Transferencias pendientes", "arrow.left.arrow.right")
+        let kinds = pendingKinds
+        if !kinds.isEmpty {
+            VStack(alignment: .leading, spacing: 12) {
+                Text("Pendientes y Alertas")
+                    .font(.title3.weight(.medium))
+                    .foregroundStyle(.secondary)
+                    .padding(.horizontal, 20)
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 12) {
+                        ForEach(kinds) { k in
+                            pendingTile(k.kind, k.title, k.icon)
+                                .frame(width: 172)
+                        }
+                    }
+                    .padding(.horizontal, 16)
+                    .padding(.vertical, 6)
                 }
             }
         }
-        .padding(.horizontal, 16)
     }
 
     // Gastos por categoría

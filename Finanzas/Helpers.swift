@@ -45,24 +45,55 @@ extension Double {
 }
 
 enum Calc {
-    /// Saldo de una cuenta: saldo inicial + ingresos - gastos + transferencias recibidas - enviadas.
-    /// Solo cuentan los movimientos realizados (los pendientes todavía no mueven el dinero).
+    /// Efecto de un movimiento sobre una cuenta (positivo = entra dinero).
+    static func effect(_ m: Movement, on id: PersistentIdentifier) -> Double {
+        var d = 0.0
+        switch m.kind {
+        case .income:
+            if m.account?.persistentModelID == id { d += m.amount }
+        case .expense:
+            if m.account?.persistentModelID == id { d -= m.amount }
+        case .transfer:
+            if m.account?.persistentModelID == id { d -= m.amount }
+            if m.toAccount?.persistentModelID == id { d += m.amount }
+        }
+        return d
+    }
+
+    /// Saldo de una cuenta con los movimientos realizados.
+    /// Sin `before`: saldo actual (incluye movimientos futuros ya realizados).
+    /// Con `before`: saldo justo antes de esa fecha.
+    /// Si la cuenta tiene saldo fijado en una fecha, se parte de ahí hacia adelante y hacia atrás.
     static func balance(_ a: Account, _ moves: [Movement], before: Date? = nil) -> Double {
-        var b = a.initialBalance
         let id = a.persistentModelID
-        for m in moves where m.done {
-            if let limit = before, m.date >= limit { continue }
-            switch m.kind {
-            case .income:
-                if m.account?.persistentModelID == id { b += m.amount }
-            case .expense:
-                if m.account?.persistentModelID == id { b -= m.amount }
-            case .transfer:
-                if m.account?.persistentModelID == id { b -= m.amount }
-                if m.toAccount?.persistentModelID == id { b += m.amount }
+        if let anchor = a.anchorDate {
+            var b = a.anchorAmount
+            for m in moves where m.done {
+                let e = effect(m, on: id)
+                if e == 0 { continue }
+                if m.date >= anchor {
+                    if let lim = before, m.date >= lim { continue }
+                    b += e
+                } else if let lim = before, m.date >= lim {
+                    b -= e
+                }
             }
+            return b
+        }
+        var b = a.initialBalance
+        for m in moves where m.done {
+            if let lim = before, m.date >= lim { continue }
+            b += effect(m, on: id)
         }
         return b
+    }
+
+    /// Saldo inicial equivalente (sin fecha) a un saldo fijado en una fecha.
+    static func equivalentInitial(_ a: Account, _ moves: [Movement], amount: Double, at date: Date) -> Double {
+        let id = a.persistentModelID
+        var net = 0.0
+        for m in moves where m.done && m.date < date { net += effect(m, on: id) }
+        return amount - net
     }
 }
 

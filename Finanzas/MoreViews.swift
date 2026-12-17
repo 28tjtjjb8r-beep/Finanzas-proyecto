@@ -248,74 +248,53 @@ struct CategoryForm: View {
     }
 }
 
-// MARK: - Ajustar saldo a una fecha
+// MARK: - Saldo por fecha
 
 struct AdjustBalanceView: View {
     @Environment(\.modelContext) private var context
     @Query(sort: \Account.createdAt) private var accounts: [Account]
     @Query(sort: \Movement.date, order: .reverse) private var moves: [Movement]
+    @State private var editing: Account?
 
-    @State private var date = Date().startOfMonth
-    @State private var targetText = "0"
-    @State private var account: Account?
-    @State private var message: String?
-
-    private var included: [Account] { accounts.filter { $0.includeInTotal } }
-    private var start: Date { Calendar.current.startOfDay(for: date) }
-
-    private var balanceBefore: Double {
-        included.reduce(0) { $0 + Calc.balance($1, moves, before: start) }
-    }
-
-    private var target: Double? {
-        let t = targetText.trimmingCharacters(in: .whitespaces)
-        if t.isEmpty { return nil }
-        return parseAmount(t)
-    }
-
-    private var diff: Double { round2((target ?? 0) - balanceBefore) }
-
-    private var adjustments: [Movement] {
+    /// Movimientos «Ajuste de saldo» creados con la versión anterior.
+    private var oldAdjustments: [Movement] {
         moves.filter { $0.note == adjustmentNote && $0.category == nil && $0.ignored }
     }
 
+    private var total: Double {
+        accounts.filter { $0.includeInTotal }.reduce(0) { $0 + Calc.balance($1, moves) }
+    }
+
     var body: some View {
-        Form {
+        List {
             Section {
-                DatePicker("Fecha", selection: $date, displayedComponents: .date)
-                HStack {
-                    Text("Saldo total en esa fecha")
-                    Spacer()
-                    TextField("0", text: $targetText)
-                        .keyboardType(.numbersAndPunctuation)
-                        .multilineTextAlignment(.trailing)
-                        .frame(maxWidth: 140)
+                ForEach(accounts) { a in
+                    Button { editing = a } label: {
+                        HStack(spacing: 12) {
+                            Circle().fill(Color(hex: a.colorHex)).frame(width: 12, height: 12)
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(a.name).foregroundStyle(.primary)
+                                Text(anchorText(a)).font(.caption).foregroundStyle(.secondary)
+                            }
+                            Spacer()
+                            Text(Calc.balance(a, moves).money).foregroundStyle(.primary)
+                            Image(systemName: "chevron.right").font(.caption).foregroundStyle(.tertiary)
+                        }
+                    }
                 }
-                Picker("Cuenta del ajuste", selection: $account) {
-                    Text("Elegir").tag(Account?.none)
-                    ForEach(included) { a in Text(a.name).tag(Optional(a)) }
-                }
+            } header: {
+                Text("Cuentas")
             } footer: {
-                Text("Se crea un movimiento «Ajuste de saldo» al inicio de ese día para que tu saldo total quede en el monto que elijas. No cuenta como ingreso ni gasto en tus reportes, y puedes borrarlo cuando quieras.")
-            }
-
-            Section("Vista previa") {
-                LabeledContent("Saldo total antes de esa fecha", value: balanceBefore.money)
-                LabeledContent("Ajuste que se creará") {
-                    Text(diff.money).foregroundStyle(diff < 0 ? Theme.expense : Theme.income)
-                }
-                LabeledContent("Saldo total ese día", value: (target ?? 0).money)
+                Text("Toca una cuenta y escribe cuánto tenía al inicio de un día (por ejemplo 0 el 1 de diciembre). La app calcula sola el resto.")
             }
 
             Section {
-                Button("Crear ajuste") { create() }
-                    .bold()
-                    .disabled(target == nil || account == nil || abs(diff) < 0.005)
+                LabeledContent("Saldo total actual", value: total.money)
             }
 
-            if !adjustments.isEmpty {
-                Section("Ajustes anteriores") {
-                    ForEach(adjustments) { m in
+            if !oldAdjustments.isEmpty {
+                Section {
+                    ForEach(oldAdjustments) { m in
                         HStack {
                             VStack(alignment: .leading, spacing: 2) {
                                 Text(Fmt.short.string(from: m.date))
@@ -323,43 +302,29 @@ struct AdjustBalanceView: View {
                             }
                             Spacer()
                             Text((m.kind == .expense ? -m.amount : m.amount).money)
-                                .foregroundStyle(m.kind == .expense ? Theme.expense : Theme.income)
                         }
                     }
                     .onDelete { idx in
-                        let list = adjustments
+                        let list = oldAdjustments
                         for i in idx { context.delete(list[i]) }
                         try? context.save()
                     }
+                } header: {
+                    Text("Ajustes de la versión anterior")
+                } footer: {
+                    Text("Ya no hacen falta: desliza para borrarlos y usa el saldo por fecha de la cuenta.")
                 }
             }
         }
-        .navigationTitle("Ajustar saldo")
+        .navigationTitle("Saldo por fecha")
         .navigationBarTitleDisplayMode(.inline)
-        .onAppear {
-            if account == nil { account = included.first }
-        }
-        .alert("Listo",
-               isPresented: Binding(get: { message != nil }, set: { if !$0 { message = nil } })) {
-            Button("OK", role: .cancel) {}
-        } message: {
-            Text(message ?? "")
-        }
+        .sheet(item: $editing) { AccountForm(account: $0) }
     }
 
-    private func create() {
-        guard let acc = account, let t = target else { return }
-        let cal = Calendar.current
-        // Un ajuste por día: se reemplaza el que ya exista en esa fecha.
-        for m in adjustments where cal.isDate(m.date, inSameDayAs: start) {
-            context.delete(m)
+    private func anchorText(_ a: Account) -> String {
+        if let d = a.anchorDate {
+            return "\(a.anchorAmount.money) al inicio del \(Fmt.short.string(from: d))"
         }
-        let d = diff
-        let mv = Movement(amount: abs(d), kind: d > 0 ? .income : .expense, date: start,
-                          note: adjustmentNote, account: acc, done: true, ignored: true,
-                          observations: "Saldo total a \(t.money) el \(Fmt.short.string(from: start))")
-        context.insert(mv)
-        try? context.save()
-        message = "Tu saldo total queda en \(t.money) al inicio del \(Fmt.short.string(from: start))."
+        return "Saldo inicial \(a.initialBalance.money)"
     }
 }

@@ -22,6 +22,8 @@ struct DataView: View {
     @State private var pending: Backup?
     @State private var pendingImport: PendingImport?
     @State private var message: String?
+    @State private var confirmWipeMoves = false
+    @State private var confirmWipeAll = false
 
     private let currencies = ["MXN", "USD", "EUR", "BRL", "COP", "ARS", "CLP", "PEN", "GBP"]
 
@@ -67,6 +69,16 @@ struct DataView: View {
             }
 
             Section {
+                NavigationLink {
+                    AutoBackupView()
+                } label: {
+                    Label("Respaldo automático", systemImage: "externaldrive.badge.timemachine")
+                }
+            } footer: {
+                Text("Synology NAS, Dropbox, Google Drive o iCloud Drive.")
+            }
+
+            Section {
                 Button("Crear respaldo completo (JSON)") {
                     do {
                         let url = FileManager.default.temporaryDirectory
@@ -91,6 +103,15 @@ struct DataView: View {
                 Text("Respaldo")
             } footer: {
                 Text("Guarda el respaldo en Archivos o iCloud Drive con regularidad. Si reinstalas la app en LiveContainer, los datos locales pueden perderse.")
+            }
+
+            Section {
+                Button("Borrar todos los movimientos", role: .destructive) { confirmWipeMoves = true }
+                Button("Borrar toda la información", role: .destructive) { confirmWipeAll = true }
+            } header: {
+                Text("Borrar información")
+            } footer: {
+                Text("«Movimientos» conserva tus cuentas, categorías y presupuestos. «Toda la información» deja la app como nueva. Haz un respaldo antes: no se puede deshacer.")
             }
         }
         .navigationTitle("Datos y ajustes")
@@ -126,6 +147,34 @@ struct DataView: View {
             Button("Cancelar", role: .cancel) { pending = nil }
         } message: {
             Text("Se borrará lo que hay ahora en la app y se cargará el contenido del respaldo.")
+        }
+        .confirmationDialog("¿Borrar todos los movimientos?",
+                            isPresented: $confirmWipeMoves, titleVisibility: .visible) {
+            Button("Borrar movimientos", role: .destructive) {
+                do {
+                    try BackupIO.wipeMovements(context)
+                    message = "Se borraron todos los movimientos."
+                } catch {
+                    message = "No se pudo borrar: \(error.localizedDescription)"
+                }
+            }
+            Button("Cancelar", role: .cancel) {}
+        } message: {
+            Text("Se conservan cuentas, categorías y presupuestos. Los saldos de las cuentas vuelven a 0.")
+        }
+        .confirmationDialog("¿Borrar toda la información?",
+                            isPresented: $confirmWipeAll, titleVisibility: .visible) {
+            Button("Borrar todo", role: .destructive) {
+                do {
+                    try BackupIO.wipeAll(context)
+                    message = "Se borró toda la información."
+                } catch {
+                    message = "No se pudo borrar: \(error.localizedDescription)"
+                }
+            }
+            Button("Cancelar", role: .cancel) {}
+        } message: {
+            Text("Se borran movimientos, cuentas, categorías, presupuestos y series. No se puede deshacer.")
         }
         .alert("Aviso",
                isPresented: Binding(get: { message != nil }, set: { if !$0 { message = nil } })) {

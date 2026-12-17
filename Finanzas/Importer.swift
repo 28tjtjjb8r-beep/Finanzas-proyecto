@@ -378,6 +378,7 @@ struct ImportRow {
     var category: String
     var subcategory: String
     var tags: String
+    var observations: String
 }
 
 struct ParsedImport {
@@ -406,6 +407,7 @@ enum ImportParser {
         var category = -1
         var sub = -1
         var tags = -1
+        var obs = -1
     }
 
     static func parse(_ data: Data, fileName: String) throws -> ParsedImport {
@@ -436,6 +438,7 @@ enum ImportParser {
                 else if ["categoria", "category"].contains(n) { c.category = j }
                 else if ["subcategoria", "subcategory"].contains(n) { c.sub = j }
                 else if ["tags", "etiquetas"].contains(n) { c.tags = j }
+                else if ["observaciones", "observacion", "notas", "nota", "notes", "observacoes", "observacao"].contains(n) { c.obs = j }
             }
             if c.date >= 0 && c.amount >= 0 {
                 headerIndex = idx
@@ -478,7 +481,8 @@ enum ImportParser {
                                  account: acc,
                                  category: text(cell(r, cols.category)),
                                  subcategory: text(cell(r, cols.sub)),
-                                 tags: text(cell(r, cols.tags))))
+                                 tags: text(cell(r, cols.tags)),
+                                 observations: text(cell(r, cols.obs))))
         }
         guard !out.isEmpty else { throw ImportError.empty }
 
@@ -713,6 +717,7 @@ enum ImportRunner {
                                     account: acc,
                                     category: category,
                                     subcategory: r.subcategory,
+                                    observations: r.observations,
                                     tags: r.tags))
             result.inserted += 1
         }

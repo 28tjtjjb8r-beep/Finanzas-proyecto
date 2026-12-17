@@ -8,6 +8,8 @@ struct AccountDTO: Codable {
     var showInList: Bool
     var includeInTotal: Bool
     var createdAt: Date
+    var anchorDate: Date?
+    var anchorAmount: Double?
 }
 
 struct CategoryDTO: Codable {
@@ -87,7 +89,8 @@ enum BackupIO {
 
         let accountDTOs = accounts.map { (a: Account) -> AccountDTO in
             AccountDTO(name: a.name, initialBalance: a.initialBalance, colorHex: a.colorHex,
-                       showInList: a.showInList, includeInTotal: a.includeInTotal, createdAt: a.createdAt)
+                       showInList: a.showInList, includeInTotal: a.includeInTotal, createdAt: a.createdAt,
+                       anchorDate: a.anchorDate, anchorAmount: a.anchorAmount)
         }
         let categoryDTOs = cats.map { (c: Category) -> CategoryDTO in
             CategoryDTO(name: c.name, icon: c.icon, colorHex: c.colorHex, isIncome: c.isIncome,
@@ -193,14 +196,37 @@ enum BackupIO {
         try context.save()
     }
 
+    /// Borra solo los movimientos y series (conserva cuentas, categorías y presupuestos).
+    static func wipeMovements(_ context: ModelContext) throws {
+        try context.delete(model: Movement.self)
+        try context.delete(model: Recurring.self)
+        let accounts = try context.fetch(FetchDescriptor<Account>())
+        for a in accounts {
+            a.anchorDate = nil
+            a.anchorAmount = 0
+            a.initialBalance = 0
+        }
+        try context.save()
+    }
+
+    /// Borra todo y vuelve a crear las categorías y la cuenta iniciales.
+    static func wipeAll(_ context: ModelContext) throws {
+        try wipe(context)
+        UserDefaults.standard.set(false, forKey: "seeded")
+        seedIfNeeded(context)
+    }
+
     static func restore(_ b: Backup, into context: ModelContext) throws {
         try wipe(context)
 
         var accs: [Account] = []
         for a in b.accounts {
-            accs.append(Account(name: a.name, initialBalance: a.initialBalance, colorHex: a.colorHex,
-                                showInList: a.showInList, includeInTotal: a.includeInTotal,
-                                createdAt: a.createdAt))
+            let acc = Account(name: a.name, initialBalance: a.initialBalance, colorHex: a.colorHex,
+                              showInList: a.showInList, includeInTotal: a.includeInTotal,
+                              createdAt: a.createdAt)
+            acc.anchorDate = a.anchorDate
+            acc.anchorAmount = a.anchorAmount ?? 0
+            accs.append(acc)
         }
         var cats: [Category] = []
         for c in b.categories {

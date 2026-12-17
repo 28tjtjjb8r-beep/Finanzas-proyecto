@@ -91,24 +91,44 @@ struct AccountsView: View {
 struct AccountForm: View {
     @Environment(\.modelContext) private var context
     @Environment(\.dismiss) private var dismiss
+    @Query private var moves: [Movement]
 
     var account: Account?
     @State private var name: String
-    @State private var balanceText: String
     @State private var colorHex: String
     @State private var showInList: Bool
     @State private var includeInTotal: Bool
+    @State private var amountText: String
+    @State private var date: Date
+    @State private var prepared = false
 
     init(account: Account? = nil) {
         self.account = account
         _name = State(initialValue: account?.name ?? "")
-        _balanceText = State(initialValue: {
-            guard let a = account, a.initialBalance != 0 else { return "" }
-            return String(a.initialBalance)
-        }())
         _colorHex = State(initialValue: account?.colorHex ?? appPalette[0])
         _showInList = State(initialValue: account?.showInList ?? true)
         _includeInTotal = State(initialValue: account?.includeInTotal ?? true)
+        _amountText = State(initialValue: account?.anchorDate != nil ? plainAmount(account?.anchorAmount ?? 0) : "")
+        _date = State(initialValue: account?.anchorDate ?? Calendar.current.startOfDay(for: Date()))
+    }
+
+    private var start: Date { Calendar.current.startOfDay(for: date) }
+    private var amount: Double { parseAmount(amountText) ?? 0 }
+
+    /// Saldo de hoy si la cuenta tiene `amount` al inicio de `date`.
+    private var resultingBalance: Double {
+        guard let a = account else { return amount }
+        let id = a.persistentModelID
+        var b = amount
+        for m in moves where m.done && m.date >= start {
+            b += Calc.effect(m, on: id)
+        }
+        return b
+    }
+
+    private var equivalentInitial: Double {
+        guard let a = account else { return amount }
+        return Calc.equivalentInitial(a, moves, amount: amount, at: start)
     }
 
     var body: some View {
@@ -116,15 +136,44 @@ struct AccountForm: View {
             Form {
                 Section {
                     TextField("Nombre", text: $name)
-                    TextField("Saldo inicial", text: $balanceText)
-                        .keyboardType(.numbersAndPunctuation)
                 }
+
+                Section {
+                    HStack {
+                        Text("Saldo")
+                        Spacer()
+                        TextField("0", text: $amountText)
+                            .keyboardType(.numbersAndPunctuation)
+                            .multilineTextAlignment(.trailing)
+                            .frame(maxWidth: 160)
+                    }
+                    DatePicker("Al inicio del día", selection: $date, displayedComponents: .date)
+                    Button("Poner en 0 el 1 de este mes") {
+                        amountText = "0"
+                        date = Date().startOfMonth
+                    }
+                } header: {
+                    Text("Saldo en una fecha")
+                } footer: {
+                    Text("Escribe cuánto tenía (o quieres que tenga) la cuenta al empezar ese día. La app calcula sola el resto con tus movimientos, hacia adelante y hacia atrás.")
+                }
+
+                if account != nil {
+                    Section("Resultado") {
+                        LabeledContent("Saldo actual de la cuenta") {
+                            Text(resultingBalance.money)
+                                .foregroundStyle(resultingBalance < 0 ? Theme.expense : Color.primary)
+                        }
+                        LabeledContent("Saldo inicial equivalente", value: equivalentInitial.money)
+                    }
+                }
+
                 Section("Color") { PalettePicker(selection: $colorHex) }
                 Section {
                     Toggle("Mostrar en la lista", isOn: $showInList)
                     Toggle("Incluir en el saldo total", isOn: $includeInTotal)
                 } footer: {
-                    Text("Son ajustes independientes. Para una cuenta de ahorro: desactiva \"Incluir en el saldo total\" y tus transferencias hacia ella bajarán tu saldo disponible.")
+                    Text("Son ajustes independientes. Para una cuenta de ahorro: desactiva «Incluir en el saldo total» y tus transferencias hacia ella bajarán tu saldo disponible.")
                 }
             }
             .navigationTitle(account == nil ? "Nueva cuenta" : "Editar cuenta")
@@ -136,22 +185,35 @@ struct AccountForm: View {
                         .disabled(name.trimmingCharacters(in: .whitespaces).isEmpty)
                 }
             }
+            .onAppear {
+                guard !prepared else { return }
+                prepared = true
+                // Cuenta sin saldo fijado: se propone su saldo real al inicio de hoy.
+                if let a = account, a.anchorDate == nil {
+                    amountText = plainAmount(round2(Calc.balance(a, moves, before: start)))
+                }
+            }
         }
     }
 
     private func save() {
-        let bal = parseAmount(balanceText) ?? 0
         let n = name.trimmingCharacters(in: .whitespaces)
         if let a = account {
+            a.initialBalance = round2(equivalentInitial)
+            a.anchorDate = start
+            a.anchorAmount = amount
             a.name = n
-            a.initialBalance = bal
             a.colorHex = colorHex
             a.showInList = showInList
             a.includeInTotal = includeInTotal
         } else {
-            context.insert(Account(name: n, initialBalance: bal, colorHex: colorHex,
-                                   showInList: showInList, includeInTotal: includeInTotal))
+            let a = Account(name: n, initialBalance: amount, colorHex: colorHex,
+                            showInList: showInList, includeInTotal: includeInTotal)
+            a.anchorDate = start
+            a.anchorAmount = amount
+            context.insert(a)
         }
+        try? context.save()
         dismiss()
     }
 }

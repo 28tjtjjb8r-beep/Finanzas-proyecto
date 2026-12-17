@@ -152,33 +152,12 @@ struct MovementsView: View {
     /// Saldo al final de cada día (cuentas incluidas en el total, o la cuenta filtrada).
     private func dailyBalances(_ days: [Date]) -> [Date: Double] {
         let accs: [Account] = accountFilter.map { [$0] } ?? accounts.filter { $0.includeInTotal }
-        let ids = Set(accs.map { $0.persistentModelID })
-        var running = accs.reduce(0) { $0 + $1.initialBalance }
-        var effects: [(Date, Double)] = []
-        for m in moves where m.done {
-            let from = m.account.map { ids.contains($0.persistentModelID) } ?? false
-            let to = m.toAccount.map { ids.contains($0.persistentModelID) } ?? false
-            var d = 0.0
-            switch m.kind {
-            case .income: if from { d += m.amount }
-            case .expense: if from { d -= m.amount }
-            case .transfer:
-                if from { d -= m.amount }
-                if to { d += m.amount }
-            }
-            if d != 0 { effects.append((m.date, d)) }
-        }
-        effects.sort { $0.0 < $1.0 }
+        let done = moves.filter { $0.done }
         let cal = Calendar.current
         var result: [Date: Double] = [:]
-        var i = 0
-        for day in days.sorted() {
+        for day in days {
             let end = cal.date(byAdding: .day, value: 1, to: day) ?? day
-            while i < effects.count && effects[i].0 < end {
-                running += effects[i].1
-                i += 1
-            }
-            result[day] = running
+            result[day] = accs.reduce(0) { $0 + Calc.balance($1, done, before: end) }
         }
         return result
     }
