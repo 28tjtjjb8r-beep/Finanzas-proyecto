@@ -100,6 +100,7 @@ struct MoreView: View {
                     VStack(spacing: 12) {
                         link("Cuentas", "creditcard.fill", .blue) { AccountsView() }
                         link("Repetidos", "repeat", .orange) { RecurringView() }
+                        link("Ajustar saldo", "equal.circle.fill", .purple) { AdjustBalanceView() }
                         link("Categorías", "tag.fill", .green) { CategoriesView() }
                         link("Datos y ajustes", "gearshape.fill", .gray) { DataView() }
                     }

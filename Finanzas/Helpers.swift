@@ -29,6 +29,8 @@ func plainAmount(_ v: Double) -> String {
     v == v.rounded() ? String(Int(v)) : String(v)
 }
 
+let adjustmentNote = "Ajuste de saldo"
+
 func categoryLabel(_ c: Category?, _ sub: String) -> String {
     var s = c?.name ?? "Sin categoría"
     if !sub.isEmpty { s += " • " + sub }
@@ -45,10 +47,11 @@ extension Double {
 enum Calc {
     /// Saldo de una cuenta: saldo inicial + ingresos - gastos + transferencias recibidas - enviadas.
     /// Solo cuentan los movimientos realizados (los pendientes todavía no mueven el dinero).
-    static func balance(_ a: Account, _ moves: [Movement]) -> Double {
+    static func balance(_ a: Account, _ moves: [Movement], before: Date? = nil) -> Double {
         var b = a.initialBalance
         let id = a.persistentModelID
         for m in moves where m.done {
+            if let limit = before, m.date >= limit { continue }
             switch m.kind {
             case .income:
                 if m.account?.persistentModelID == id { b += m.amount }

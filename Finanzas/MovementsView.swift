@@ -9,16 +9,16 @@ struct StatusBadge: View {
     var body: some View {
         if done {
             Image(systemName: "checkmark.circle.fill")
-                .font(.title3)
+                .font(.body)
                 .foregroundStyle(Theme.income)
         } else {
             ZStack {
                 Circle().fill(Theme.expense)
                 Image(systemName: "pin.fill")
-                    .font(.system(size: 11, weight: .bold))
+                    .font(.system(size: 9, weight: .bold))
                     .foregroundStyle(.white)
             }
-            .frame(width: 22, height: 22)
+            .frame(width: 18, height: 18)
         }
     }
 }
@@ -31,11 +31,14 @@ struct MovementRow: View {
     var showDate: Bool = false
 
     private var isTransfer: Bool { m.kind == .transfer }
+    private var isAdjustment: Bool { m.note == adjustmentNote && m.category == nil }
     private var color: Color {
-        isTransfer ? Theme.transfer : Color(hex: m.category?.colorHex ?? "#8E8E93")
+        if isAdjustment { return Color.gray }
+        return isTransfer ? Theme.transfer : Color(hex: m.category?.colorHex ?? "#8E8E93")
     }
     private var icon: String {
-        isTransfer ? "arrow.left.arrow.right" : (m.category?.icon ?? "questionmark")
+        if isAdjustment { return "equal" }
+        return isTransfer ? "arrow.left.arrow.right" : (m.category?.icon ?? "questionmark")
     }
     private var title: String {
         if !m.note.isEmpty { return m.note }
@@ -47,6 +50,8 @@ struct MovementRow: View {
         if isTransfer {
             parts.append("Transferencia")
             parts.append("\(m.account?.name ?? "?") → \(m.toAccount?.name ?? "?")")
+        } else if isAdjustment {
+            parts.append(m.account?.name ?? "?")
         } else {
             parts.append(categoryLabel(m.category, m.subcategory))
             parts.append(m.account?.name ?? "?")
@@ -56,11 +61,11 @@ struct MovementRow: View {
     }
 
     var body: some View {
-        HStack(spacing: 14) {
-            IconBubble(icon: icon, color: color)
-            VStack(alignment: .leading, spacing: 3) {
+        HStack(spacing: 12) {
+            IconBubble(icon: icon, color: color, size: 38)
+            VStack(alignment: .leading, spacing: 2) {
                 HStack(spacing: 6) {
-                    Text(title).font(.body).lineLimit(1)
+                    Text(title).font(.subheadline.weight(.medium)).lineLimit(1)
                     if m.hasAttachment {
                         Image(systemName: "paperclip").font(.caption).foregroundStyle(.secondary)
                     }
@@ -69,22 +74,22 @@ struct MovementRow: View {
                     }
                 }
                 Text(subtitle)
-                    .font(.subheadline)
+                    .font(.caption)
                     .foregroundStyle(.secondary)
                     .lineLimit(1)
                 if !m.observations.isEmpty {
-                    HStack(spacing: 6) {
-                        Image(systemName: "pencil").font(.caption)
-                        Text(m.observations).lineLimit(1)
+                    HStack(spacing: 4) {
+                        Image(systemName: "pencil")
+                        Text(m.observations).lineLimit(2)
                     }
-                    .font(.subheadline)
+                    .font(.caption)
                     .foregroundStyle(.secondary)
                 }
             }
             Spacer(minLength: 8)
-            VStack(alignment: .trailing, spacing: 4) {
+            VStack(alignment: .trailing, spacing: 3) {
                 Text(m.amount.money)
-                    .font(.body.weight(.medium))
+                    .font(.subheadline.weight(.semibold))
                     .foregroundStyle(Theme.color(m.kind))
                 if showStatus { StatusBadge(done: m.done) }
             }
@@ -110,13 +115,18 @@ struct MovementsView: View {
     @State private var kindFilter: TxKind?
     @State private var accountFilter: Account?
     @State private var editing: Movement?
+    @State private var searchAll = false
+    @AppStorage("showDailyBalance") private var showDaily = false
+
+    private var searchingAll: Bool { searchAll && !search.isEmpty }
 
     private var monthMoves: [Movement] {
         moves.filter { Calendar.current.isDate($0.date, equalTo: month, toGranularity: .month) }
     }
 
     private var filtered: [Movement] {
-        monthMoves.filter { m in
+        let source = searchingAll ? moves : monthMoves
+        return source.filter { m in
             if let k = kindFilter, m.kind != k { return false }
             if let a = accountFilter {
                 let id = a.persistentModelID
@@ -137,6 +147,40 @@ struct MovementsView: View {
         return dict.keys.sorted(by: >).map { day in
             DayGroup(day: day, items: (dict[day] ?? []).sorted { $0.date > $1.date })
         }
+    }
+
+    /// Saldo al final de cada día (cuentas incluidas en el total, o la cuenta filtrada).
+    private func dailyBalances(_ days: [Date]) -> [Date: Double] {
+        let accs: [Account] = accountFilter.map { [$0] } ?? accounts.filter { $0.includeInTotal }
+        let ids = Set(accs.map { $0.persistentModelID })
+        var running = accs.reduce(0) { $0 + $1.initialBalance }
+        var effects: [(Date, Double)] = []
+        for m in moves where m.done {
+            let from = m.account.map { ids.contains($0.persistentModelID) } ?? false
+            let to = m.toAccount.map { ids.contains($0.persistentModelID) } ?? false
+            var d = 0.0
+            switch m.kind {
+            case .income: if from { d += m.amount }
+            case .expense: if from { d -= m.amount }
+            case .transfer:
+                if from { d -= m.amount }
+                if to { d += m.amount }
+            }
+            if d != 0 { effects.append((m.date, d)) }
+        }
+        effects.sort { $0.0 < $1.0 }
+        let cal = Calendar.current
+        var result: [Date: Double] = [:]
+        var i = 0
+        for day in days.sorted() {
+            let end = cal.date(byAdding: .day, value: 1, to: day) ?? day
+            while i < effects.count && effects[i].0 < end {
+                running += effects[i].1
+                i += 1
+            }
+            result[day] = running
+        }
+        return result
     }
 
     private var currentBalance: Double {
@@ -190,6 +234,7 @@ struct MovementsView: View {
 
     private var accountMenu: some View {
         Menu {
+            Toggle("Balance diario", isOn: $showDaily)
             Picker("Cuenta", selection: $accountFilter) {
                 Text("Todas las cuentas").tag(Account?.none)
                 ForEach(accounts) { a in
@@ -243,6 +288,15 @@ struct MovementsView: View {
                     Image(systemName: "xmark.circle.fill").foregroundStyle(.secondary)
                 }
             }
+            Button { searchAll.toggle() } label: {
+                Text(searchAll ? "Todo" : "Mes")
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(searchAll ? Color.white : Theme.purple)
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 5)
+                    .background(Capsule().fill(searchAll ? Theme.purple : Theme.purple.opacity(0.12)))
+            }
+            .buttonStyle(.plain)
         }
         .padding(.horizontal, 16)
         .padding(.vertical, 12)
@@ -273,13 +327,30 @@ struct MovementsView: View {
                     Label("Eliminar", systemImage: "trash")
                 }
             }
-            .listRowInsets(EdgeInsets(top: 10, leading: 20, bottom: 10, trailing: 20))
+            .listRowInsets(EdgeInsets(top: 7, leading: 20, bottom: 7, trailing: 20))
             .listRowSeparator(.hidden)
             .listRowBackground(Color.clear)
     }
 
+    private func dayHeader(_ day: Date, _ balance: Double?) -> some View {
+        HStack {
+            Text(dayTitle(day, withMonth: searchingAll))
+                .font(.subheadline.weight(.semibold))
+                .foregroundStyle(.primary)
+            Spacer()
+            if let b = balance {
+                Text("Saldo " + b.money)
+                    .font(.caption.weight(.medium))
+                    .foregroundStyle(b < 0 ? Theme.expense : Color.secondary)
+            }
+        }
+        .textCase(nil)
+        .padding(.horizontal, 4)
+    }
+
     private var list: some View {
         let g = groups
+        let balances: [Date: Double] = showDaily ? dailyBalances(g.map { $0.day }) : [:]
         return List {
             ForEach(g) { group in
                 Section {
@@ -287,11 +358,7 @@ struct MovementsView: View {
                         rowView(m)
                     }
                 } header: {
-                    Text(dayTitle(group.day))
-                        .font(.headline)
-                        .foregroundStyle(.primary)
-                        .textCase(nil)
-                        .padding(.leading, 4)
+                    dayHeader(group.day, balances[group.day])
                 }
             }
         }

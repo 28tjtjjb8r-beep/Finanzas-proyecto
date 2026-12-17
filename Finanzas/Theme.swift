@@ -48,6 +48,13 @@ enum Fmt {
         return f
     }()
 
+    static let dayLong: DateFormatter = {
+        let f = DateFormatter()
+        f.locale = Locale(identifier: "es_MX")
+        f.dateFormat = "EEEE, d MMM yyyy"
+        return f
+    }()
+
     static let short: DateFormatter = {
         let f = DateFormatter()
         f.locale = Locale(identifier: "es_MX")
@@ -63,10 +70,11 @@ func monthTitle(_ d: Date) -> String {
     return s
 }
 
-func dayTitle(_ d: Date) -> String {
+func dayTitle(_ d: Date, withMonth: Bool = false) -> String {
     let cal = Calendar.current
     if cal.isDateInToday(d) { return "Hoy" }
     if cal.isDateInYesterday(d) { return "Ayer" }
+    if withMonth { return Fmt.dayLong.string(from: d).capitalized }
     return Fmt.dayName.string(from: d).capitalized
 }
 
@@ -162,6 +170,14 @@ struct SheetScreen<Header: View, Content: View>: View {
 }
 
 extension View {
+    func whiteCard() -> some View {
+        self
+            .padding(16)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 22))
+            .shadow(color: .black.opacity(0.04), radius: 6, y: 2)
+    }
+
     func card() -> some View {
         self
             .padding(16)
